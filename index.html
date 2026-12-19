@@ -2,10 +2,10 @@
 <style>
 *{box-sizing:border-box}body{margin:auto;max-width:1500px;padding:2vw;background:radial-gradient(ellipse at top,#213135,#0b1014 75%);color:#edf2ee;font:15px system-ui;min-height:100vh}header,section,footer{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}h1,h2{margin:0;font:900 32px Arial;letter-spacing:2px}h2{font-size:23px}small,b,button,select{font:bold 12px monospace;letter-spacing:1px;text-transform:uppercase}small{color:#abbaba}button,select{padding:12px;background:#202c32;color:white;border:1px solid #48565b;cursor:pointer;border-radius:4px}button:hover{border-color:#ffcf78}button:disabled{opacity:.45;cursor:default}main{display:grid;grid-template-columns:1fr 286px;gap:18px}section,aside,dialog{background:#111a20;border:1px solid #354248;border-radius:7px;padding:17px;color:inherit}section{margin:18px 0;font-weight:800}strong{font:900 25px monospace;margin:0 10px}em{color:#ffd47b;font-style:normal}svg{width:100%;display:block;border:1px solid #536268;border-radius:7px}g.tile{cursor:pointer}g.tile:hover .floor{stroke:white;stroke-width:2}aside{display:flex;flex-direction:column;gap:13px}article{background:#1c282e;padding:14px;line-height:1.7;border-radius:4px}#end{background:#ffcd73;color:#141a1c;padding:16px}#log{font:13px/1.55 monospace;color:#afc2c5;height:144px;overflow:auto}#log div{border-bottom:1px solid #313d41;padding:5px 0}footer{margin:14px 0}dialog{max-width:min(470px,94vw);line-height:1.6;padding:25px}dialog::backdrop{background:#03070bd9}dialog button{margin:6px} @media(max-width:830px){main{grid-template-columns:1fr}section{font-size:12px;padding:8px}strong{font-size:17px;margin:2px}small{font-size:10px}}
 canvas{position:absolute;width:100%;height:100%;touch-action:none;border-radius:8px}#board{cursor:grab}#board:active{cursor:grabbing}main>*{min-width:0}</style>
-<header><h1><em>◩</em> RIFTFALL</h1><div><button type="button" class="audioButton" onclick="sound.open()">♪ Audio</button> <button onclick="rules.showModal()">Field manual</button> <button onclick="prepare()">Build armies</button></div></header>
-<section id=score></section>
+<header><h1><em>◩</em> RIFTFALL</h1><div><button type="button" class="audioButton" onclick="sound.open()">♪ Audio</button> <button onclick="rules.showModal()">Field manual</button> <button onclick="online.active?online.leave():prepare()" id="buildButton">Build armies</button></div></header>
+<div id="netBar" hidden><small id="netStatus"></small> <small>· Online match</small></div><section id=score></section>
 <main><div><div style="position:relative;aspect-ratio:1.38"><canvas id=board></canvas><canvas id=hud style="pointer-events:none"></canvas></div><footer><small>Drag to orbit · Scroll to zoom · Shift-drag to pan</small><div><button onclick="magnify(.8)">−</button> <button onclick="magnify(1.25)">+</button> <button onclick="view(2)">Inspect</button> <button onclick="view(1)">Top</button> <button onclick="view(0)">Reset</button></div></footer><footer><small>◆ Ash District &nbsp; / &nbsp; Sector 07</small><small><em>◎ Relay</em> &nbsp; ⌜ Cover &nbsp; ▰ Ruin</small></footer></div>
-<aside><small id=turn></small><h2 id=nameplate></h2><article id=stats></article><div id=hint style="min-height:46px"></div><button id=brace onclick="guard()">Brace</button><button id=end onclick="pass()">End turn →</button><small>Combat feed</small><div id=log></div></aside></main>
+<aside><small id=turn></small><h2 id=nameplate></h2><article id=stats></article><div id=hint style="min-height:46px"></div><button id=brace onclick="guard()">Brace</button><button id=end onclick="online.command(-1)">End turn →</button><small>Combat feed</small><div id=log></div></aside></main>
 <style>
 #setup{width:min(1010px,96vw);max-width:none;padding:22px;background:linear-gradient(125deg,#17242b,#0f161d);border:1px solid #536673;max-height:94vh}
 #setup button{margin:0;padding:10px}#setup select{color:#ebefeb}#setup header{margin-bottom:14px}
@@ -27,10 +27,31 @@ canvas{position:absolute;width:100%;height:100%;touch-action:none;border-radius:
 @media(max-width:780px){.builder{grid-template-columns:1fr}#setup{padding:12px}#setup .line{grid-template-columns:1fr 49px 92px}#portrait{max-width:240px;margin:auto}}
 </style>
 <dialog id=setup>
-<header><div><small>Ash District &nbsp; / &nbsp; 140 points per army</small><h2>Army builder</h2></div>
-<button type="button" class="audioButton" onclick="sound.open()">♪ Audio</button> <select id=match aria-label="Choose player mode" onchange="chooseArmy(+this.value===2?editing:+this.value)">
+<header><div><small>Ash District &nbsp; / &nbsp; 140 points per army</small><h2 id="buildTitle">Army builder</h2></div>
+<button type="button" class="audioButton" onclick="sound.open()">♪ Audio</button> <button id="inviteFriend" onclick="online.openRoom()">Invite friend ↗</button><select id=match aria-label="Choose player mode" onchange="chooseArmy(+this.value===2?editing:+this.value)">
 <option value=0>Play Azure Watch vs AI</option><option value=1>Play Ember Brood vs AI</option><option value=2>Local two player</option></select></header>
-<div class=builder><div><nav><button id=f0 onclick="chooseArmy(0)">Azure Watch</button><button id=f1 onclick="chooseArmy(1)">Ember Brood</button><button onclick="preset(1)">Balanced</button><button onclick="preset(0)">Clear</button></nav>
+
+<style>
+[hidden]{display:none!important}
+#inviteFriend,#copyInvite{color:#ffcf78;border-color:#9e7b41}
+#netLobby{padding:12px 15px;border:1px solid #425761;border-radius:6px;margin:8px 0 14px;background:#10191f;font-size:14px}
+#netLobby nav{justify-content:space-between}
+#roomStatus,#netStatus{color:#8be7db}
+#netHelp{margin:4px 0 8px}
+#inviteTools{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+#inviteURL{flex:1;min-width:120px;background:#222f37;color:#d4e6ef;border:1px solid #415260;padding:10px;border-radius:4px}
+#netBar{margin-top:14px}#netError{color:#ffac86}
+</style>
+<div id="netError"></div>
+<div id="netLobby" hidden>
+<nav><b id="roomStatus"></b><button onclick="online.leave()">Leave room</button></nav>
+<div id="netHelp"></div>
+<div id="inviteTools">
+<input id="inviteURL" aria-label="Friend invitation link" readonly onclick="this.select()">
+<button id="copyInvite" onclick="online.copy()">Copy link</button>
+<button id="altRelay" hidden onclick="location.hash='alternate';location.reload()">Try alternate relay</button>
+</div></div>
+<div class=builder><div><nav><button id=f0 onclick="chooseArmy(0)">Azure Watch</button><button id=f1 onclick="chooseArmy(1)">Ember Brood</button><button id=balanced onclick="preset(1)">Balanced</button><button id=clearArmy onclick="preset(0)">Clear</button></nav>
 <progress max=140 id=meter></progress>
 <div id=rows></div></div>
 <aside><canvas id=portrait width=520 height=448></canvas><div id=brief></div><small>Select a name to preview. Remove units with − to free up points, then use + to recruit.</small></aside></div>
@@ -57,8 +78,8 @@ canvas{position:absolute;width:100%;height:100%;touch-action:none;border-radius:
 <footer><button onclick="sound.play('fire',{n:'Ranger'})">Test effects</button><button onclick="audioPanel.close()">Done</button></footer>
 </dialog>
 <script src="audio.js"></script>
-<dialog id=rules><h2>Relay Wars</h2><p>Eliminate the enemy or hold relays A, B and C. Each occupied relay earns 1 point after both armies act. Highest score after eight rounds wins. Equal scores draw. First turn alternates each round.</p><p>Both sides may field up to 16 units within 140 points. Crews and vehicles occupy one space each. Tanks, the Goremaw and the Spore Queen cannot claim terrain cover. Mortars and spore launchers ignore ruins when shooting. Each model gets 2 actions per turn. Select a friendly base, then click a highlighted tile to move or a red-ringed enemy to attack. You may attack twice. Brace spends all remaining actions for protection until your next turn.</p><p>Movement and range count orthogonal steps. Standing ruins block shots and movement. Craters, rubble and sandbags provide cover. Look for pale corner marks or hover over terrain. Units block movement only. Watch the dice in the green tray. Mint dice count as hits. Each attack die deals 1 damage on 4+. Cover and brace each raise the required roll by 1 against ranged shots. Adjacent attacks ignore both.</p><p>Gold dots show actions. Bars show health. Use Build armies to switch sides or play locally.</p><button onclick="rules.close()">Return</button></dialog>
-<dialog id=result><h2 id=outcome></h2><p id=summary></p><button onclick="result.close();prepare()">New battle</button><button onclick="result.close()">View board</button></dialog>
+<dialog id=rules><h2>Relay Wars</h2><p>Select Invite friend in the builder, copy the link and send it to one friend. The host leads Azure Watch. The guest leads Ember Brood. Each player clicks Ready. Keep both tabs open. Matches are temporary. Only share the link with your opponent. Online play uses an encrypted connection via a public message relay.</p><p>Eliminate the enemy or hold relays A, B and C. Each occupied relay earns 1 point after both armies act. Highest score after eight rounds wins. Equal scores draw. First turn alternates each round.</p><p>Both sides may field up to 16 units within 140 points. Crews and vehicles occupy one space each. Tanks, the Goremaw and the Spore Queen cannot claim terrain cover. Mortars and spore launchers ignore ruins when shooting. Each model gets 2 actions per turn. Select a friendly base, then click a highlighted tile to move or a red-ringed enemy to attack. You may attack twice. Brace spends all remaining actions for protection until your next turn.</p><p>Movement and range count orthogonal steps. Standing ruins block shots and movement. Craters, rubble and sandbags provide cover. Look for pale corner marks or hover over terrain. Units block movement only. Watch the dice in the green tray. Mint dice count as hits. Each attack die deals 1 damage on 4+. Cover and brace each raise the required roll by 1 against ranged shots. Adjacent attacks ignore both.</p><p>Gold dots show actions. Bars show health. Use Build armies to switch sides or play locally.</p><button onclick="rules.close()">Return</button></dialog>
+<dialog id=result><h2 id=outcome></h2><p id=summary></p><button onclick="result.close();online.active?online.leave():prepare()">New battle</button><button onclick="result.close()">View board</button></dialog>
 <script>
 /*
  * Copyright (c) 2015 cannon.js Authors
@@ -142,7 +163,7 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
 </script><script>
 const sides=['Azure Watch','Ember Brood'],colors=['#68ddff','#ff8363'],mirrored=ids=>ids.concat(ids.map(i=>186-i)),walls=mirrored([20,21,37,29,30,47,73,74,90,103,120]),craters=mirrored([6,26,39,53,61,79,92,113]),rubble=mirrored([19,22,36,46,48,54,72,75,89,104,121]),bags=mirrored([10,41,58,69,85,98,111]),cover=[...new Set([...craters,...rubble,...bags])].filter(i=>!walls.includes(i)),relays=[25,93,161]
 let units,side,round,points,sel,mode,over,timer,feed
-const x=i=>i%17,y=i=>Math.floor(i/17),dist=(a,b)=>Math.abs(x(a)-x(b))+Math.abs(y(a)-y(b)),at=i=>units.find(u=>u.i===i),team=s=>units.filter(u=>u.s===s),human=()=>!over&&(mode===2||mode===side)
+const x=i=>i%17,y=i=>Math.floor(i/17),dist=(a,b)=>Math.abs(x(a)-x(b))+Math.abs(y(a)-y(b)),at=i=>units.find(u=>u.i===i),team=s=>units.filter(u=>u.s===s),human=()=>!over&&(mode===3?online.canPlay():mode===2||mode===side)
 const lists=[
 [['Ranger',10,6,4,5,4,8,'Line infantry','Mobile rifle squad. A solid choice for holding relays.'],
 ['Longshot',12,5,4,8,4,4,'Marksman','Covers long firing lanes from behind the front line.'],
@@ -165,7 +186,7 @@ const damage=(u,dice,need)=>sum(dice.map(v=>Number(v>=need)+Number(u.n==='Gorema
 function prepare(){
 draft=chosen.map(r=>r.slice());match.value=mode??0;cancelArmy.hidden=!started
 setup.showModal();chooseArmy(mode===1?1:0)}
-setup.oncancel=e=>{if(!started)e.preventDefault()}
+setup.oncancel=e=>{if(!started||online.active)e.preventDefault()}
 function chooseArmy(s){editing=s;focusUnit=s?4:5;refreshRoster();portraitOf()}
 function preset(b){draft[editing]=b?defaults[editing].slice():lists[editing].map(()=>0);refreshRoster()}
 function adjust(j,d){
@@ -181,8 +202,8 @@ rows.innerHTML=lists[s].map(([n,c,h,v,rng,d,cap,role],j)=>'<div class=line><butt
 budgets.innerHTML=draft.map((a,i)=>'<div style="color:'+colors[i]+'">'+sides[i]+' · '+sum(a)+'/16 units · '+(140-spent(i,a))+' pts left</div>').join('')
 launch.disabled=draft.some(a=>!sum(a))
 let [n,c,h,v,rng,d,cap,role,desc]=lists[s][focusUnit]
-brief.innerHTML='<small style="color:'+colors[s]+'">'+role+'</small><h2>'+n+'</h2><b>'+h+' HP · Move '+v+' · Range '+rng+' · '+d+'d6</b><p>'+desc+'</p><small>'+c+' points each · Limit '+cap+'</small>'}
-function deploy(){if(launch.disabled)return;sound.start();sound.play('deploy');chosen=draft.map(r=>r.slice());start(+match.value)}
+brief.innerHTML='<small style="color:'+colors[s]+'">'+role+'</small><h2>'+n+'</h2><b>'+h+' HP · Move '+v+' · Range '+rng+' · '+d+'d6</b><p>'+desc+'</p><small>'+c+' points each · Limit '+cap+'</small>';if(online.active)online.status()}
+function deploy(){if(launch.disabled)return;if(online.active)return online.toggle();sound.start();sound.play('deploy');chosen=draft.map(r=>r.slice());start(+match.value)}
 function start(m){
 resetFX();clearTimeout(timer);setup.close();mode=m;over=false;started=true;round=1;side=0;points=[0,0];units=[];feed=['Armies deployed. Secure the relays.']
 inspecting=false;angle=-.11;elev=.84;zoom=1;center.set(0,.27,.91)
@@ -195,7 +216,7 @@ begin()}
 
 
 
-function begin(){if(started&&feed.length>1)sound.play('turn');for(let u of team(side)){u.a=2;u.g=false}sel=team(side)[0];draw();if(!human())timer=setTimeout(bot,600)}
+function begin(){if(started&&feed.length>1)sound.play('turn');for(let u of team(side)){u.a=2;u.g=false}sel=team(side)[0];draw();if(mode!==3&&!human())timer=setTimeout(bot,600)}
 function finish(w,why){over=true;sound.play('finish');if(setup.open)return;draw();outcome.textContent=w<0?'Draw':sides[w]+' wins';summary.textContent=why+' • '+points.join(' – ');result.showModal()}
 function pass(){if(over||busy||!started)return
 if(side===round%2){for(let i of relays)if(at(i))points[at(i).s]++
@@ -206,10 +227,10 @@ begin()}
 function moves(u){if(u.n==='Razorwing')return Array.from({length:187},(_,i)=>i).filter(i=>!at(i)&&!walls.includes(i)&&dist(u.i,i)<=u.v);let q=[u.i];for(let j=0;j<u.v;j++)for(let i of [...q])for(let k of [i-1,i+1,i-17,i+17])if(k>=0&&k<187&&dist(i,k)===1&&!walls.includes(k)&&!at(k)&&!q.includes(k))q.push(k);return q.slice(1)}
 function shot(u,t,i=u.i){if(!t||t.s===u.s||dist(i,t.i)>u.r)return false
 if(indirect(u.n))return u.n!=='Mortar Crew'||dist(i,t.i)>=3;for(let j=1;j<100;j++){let k=Math.round(x(i)+(x(t.i)-x(i))*j/100)+17*Math.round(y(i)+(y(t.i)-y(i))*j/100);if(walls.includes(k))return false}return true}
-async function act(k){if(busy)return
+async function act(k,throwData=null){if(busy)return
 let u=sel,t=at(k),dice
 resetFX();busy=true;brace.disabled=end.disabled=true
-if(t&&u!==t){dice=await fight(u,t,4+(dist(k,u.i)>1?defense(t,k):0));if(!dice)return}
+if(t&&u!==t){dice=await fight(u,t,4+(dist(k,u.i)>1?defense(t,k):0),throwData);if(!dice)return}
 if(!t&&!await march(u,k))return
 busy=false;u.a--
 if(k===u.i){sound.play('brace');u.g=true;u.a=0;feed.unshift(u.n+' braced.')}
@@ -220,9 +241,9 @@ if(!team(t.s).length)return finish(side,'Enemy eliminated')}
 else u.i=k
 if(!u.a)sel=team(side).find(v=>v.a)||u
 draw()}
-function pick(k){if(busy||!human())return;let t=at(k);if(t?.s===side){sound.play('select');sel=t;draw()}else if(sel.a&&(moves(sel).includes(k)||shot(sel,t)))act(k)}
-function guard(){if(!busy&&human()&&sel.a)act(sel.i)}
-async function bot(){if(setup.open){timer=setTimeout(bot,300);return}let id=epoch+1;if(over||human())return
+function pick(k){if(busy||!human())return;let t=at(k);if(t?.s===side){sound.play('select');sel=t;draw()}else if(sel.a&&(moves(sel).includes(k)||shot(sel,t)))online.command(k)}
+function guard(){if(!busy&&human()&&sel.a)online.command(sel.i)}
+async function bot(){if(online.active)return;if(setup.open){timer=setTimeout(bot,300);return}let id=epoch+1;if(over||human())return
 let u=team(side).find(v=>v.a);if(!u)return pass()
 sel=u;let foes=team(1-side),target=foes.filter(t=>shot(u,t)).sort((a,b)=>a.h-b.h)[0]
 let goals=relays.filter(i=>at(i)?.s!==side),cost=new Map(),front=[...goals]
@@ -234,11 +255,11 @@ if(!over&&id===epoch)timer=setTimeout(bot,250)}
 function draw(){
 let c=colors[side],active=human()&&sel.a,legal=active?moves(sel):[]
 score.innerHTML=['◆ '+sides[0]+' · '+team(0).length+' units <strong>'+points[0]+'</strong>','<small>ROUND '+round+' / 8</small>','<strong>'+points[1]+'</strong> '+sides[1]+' · '+team(1).length+' units ◆'].map((s,i)=>'<span style="color:'+colors[i/2]+'">'+s+'</span>').join('')
-turn.style.color=c;turn.textContent=over?'Battle complete':sides[side]+(human()?' • Your turn':' • Computer')
+turn.style.color=c;turn.textContent=over?'Battle complete':sides[side]+(human()?' • Your turn':mode===3?(online.waiting?' • Syncing':' • Friend’s turn'):' • Computer')
 nameplate.textContent=sel.n
 stats.innerHTML='<b style="color:'+c+'">'+sel.h+' / '+sel.max+' HP &nbsp; '+sel.a+' / 2 AP</b><br>Move '+sel.v+' &nbsp; Range '+sel.r+'<br>Attack '+sel.d+'d6 &nbsp; Hit 4+'+(sel.g?' • Braced':'')+'<br><small>'+lists[sel.s].find(z=>z[0]===sel.n)[8]+'</small>'
-hint.textContent=over?'Match finished':!human()?'Enemy activating…':active?'Move to a lit tile or attack a red-ringed enemy.':team(side).some(u=>u.a)?'Select a model with gold dots.':'All actions spent. End your turn.'
-brace.disabled=!active;end.disabled=!human();log.innerHTML=feed.slice(0,14).map(f=>'<div>'+f+'</div>').join('')
+hint.textContent=over?'Match finished':!human()?(mode===3?(online.waiting?'Waiting for connection or move confirmation…':'Your friend is playing. You can still rotate the board.'):'Enemy activating…'):active?'Move to a lit tile or attack a red-ringed enemy.':team(side).some(u=>u.a)?'Select a model with gold dots.':'All actions spent. End your turn.'
+brace.disabled=!active;end.disabled=!human();log.replaceChildren(...feed.slice(0,14).map(f=>{const row=document.createElement('div');row.textContent=f;return row}))
 sync(legal,active)}
 const T=THREE,V=T.Vector3,scene=new T.Scene(),cam=new T.OrthographicCamera(-7,7,5,-5,.1,90),renderer=new T.WebGLRenderer({canvas:board,antialias:true,preserveDrawingBuffer:true})
 renderer.shadowMap.enabled=true;renderer.shadowMap.type=T.PCFSoftShadowMap
@@ -795,9 +816,9 @@ let fx=new T.Group();scene.add(fx)
 let bolt=new T.Mesh(new T.SphereGeometry(1,16,10),new T.MeshBasicMaterial({color:0xffe39b})),flash=new T.PointLight(0xffaa33,0,2)
 fx.add(bolt,flash)
 let sparks=Array.from({length:19},(_,i)=>{let p=new T.Mesh(new T.OctahedronGeometry(.038),new T.MeshBasicMaterial({color:i%2?0xff9832:0xffebbf}));fx.add(p);return p})
-async function fight(u,t,need){
+async function fight(u,t,need,throwData){
 view(0)
-let roll
+let roll=throwData
 for(let n=0;n<24&&!roll;n++)roll=toss(u.d)
 if(!roll){hint.textContent='Dice jammed. Try again.';busy=false;draw();return}
 let {frames,values}=roll,hits=damage(u,values,need)
@@ -840,7 +861,11 @@ impact=null;fx.visible=false;victim.rotation.z=0;return values}
 
 
 
-mode=0;units=[];over=true;prepare()
+</script>
+<script src="mqtt.min.js"></script>
+<script src="online.js"></script>
+<script>
+mode=0;units=[];over=true;prepare();online.init()
 new ResizeObserver(paint).observe(board)
 </script>
 
