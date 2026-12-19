@@ -3,7 +3,7 @@
 *{box-sizing:border-box}body{margin:auto;max-width:1500px;padding:2vw;background:radial-gradient(ellipse at top,#213135,#0b1014 75%);color:#edf2ee;font:15px system-ui;min-height:100vh}header,section,footer{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}h1,h2{margin:0;font:900 32px Arial;letter-spacing:2px}h2{font-size:23px}small,b,button,select{font:bold 12px monospace;letter-spacing:1px;text-transform:uppercase}small{color:#abbaba}button,select{padding:12px;background:#202c32;color:white;border:1px solid #48565b;cursor:pointer;border-radius:4px}button:hover{border-color:#ffcf78}button:disabled{opacity:.45;cursor:default}main{display:grid;grid-template-columns:1fr 286px;gap:18px}section,aside,dialog{background:#111a20;border:1px solid #354248;border-radius:7px;padding:17px;color:inherit}section{margin:18px 0;font-weight:800}strong{font:900 25px monospace;margin:0 10px}em{color:#ffd47b;font-style:normal}svg{width:100%;display:block;border:1px solid #536268;border-radius:7px}g.tile{cursor:pointer}g.tile:hover .floor{stroke:white;stroke-width:2}aside{display:flex;flex-direction:column;gap:13px}article{background:#1c282e;padding:14px;line-height:1.7;border-radius:4px}#end{background:#ffcd73;color:#141a1c;padding:16px}#log{font:13px/1.55 monospace;color:#afc2c5;height:144px;overflow:auto}#log div{border-bottom:1px solid #313d41;padding:5px 0}footer{margin:14px 0}dialog{max-width:min(470px,94vw);line-height:1.6;padding:25px}dialog::backdrop{background:#03070bd9}dialog button{margin:6px} @media(max-width:830px){main{grid-template-columns:1fr}section{font-size:12px;padding:8px}strong{font-size:17px;margin:2px}small{font-size:10px}}
 canvas{position:absolute;width:100%;height:100%;touch-action:none;border-radius:8px}#board{cursor:grab}#board:active{cursor:grabbing}main>*{min-width:0}</style>
 <header><h1><em>◩</em> RIFTFALL</h1><div><button type="button" class="audioButton" onclick="sound.open()">♪ Audio</button> <button onclick="rules.showModal()">Field manual</button> <button onclick="online.active?online.leave():prepare()" id="buildButton">Build armies</button></div></header>
-<div id="netBar" hidden><small id="netStatus"></small> <small>· Online match</small></div><section id=score></section>
+<div id="netBar" hidden><small id="netStatus"></small> <small>· Online match</small><button hidden id="boardSwap" onclick="result.showModal()">Rematch</button></div><section id=score></section>
 <main><div><div style="position:relative;aspect-ratio:1.38"><canvas id=board></canvas><canvas id=hud style="pointer-events:none"></canvas></div><footer><small>Drag to orbit · Scroll to zoom · Shift-drag to pan</small><div><button onclick="magnify(.8)">−</button> <button onclick="magnify(1.25)">+</button> <button onclick="view(2)">Inspect</button> <button onclick="view(1)">Top</button> <button onclick="view(0)">Reset</button></div></footer><footer><small>◆ Ash District &nbsp; / &nbsp; Sector 07</small><small><em>◎ Relay</em> &nbsp; ⌜ Cover &nbsp; ▰ Ruin</small></footer></div>
 <aside><small id=turn></small><h2 id=nameplate></h2><article id=stats></article><div id=hint style="min-height:46px"></div><button id=brace onclick="guard()">Brace</button><button id=end onclick="online.command(-1)">End turn →</button><small>Combat feed</small><div id=log></div></aside></main>
 <style>
@@ -26,9 +26,25 @@ canvas{position:absolute;width:100%;height:100%;touch-action:none;border-radius:
 #setup footer{margin-bottom:0}#budgets{font-size:13px}
 @media(max-width:780px){.builder{grid-template-columns:1fr}#setup{padding:12px}#setup .line{grid-template-columns:1fr 49px 92px}#portrait{max-width:240px;margin:auto}}
 </style>
+<style>
+#pickArmy .armyPick{display:block;width:100%;margin:12px 0;text-align:left;padding:18px;border-left:4px solid currentColor;font:700 17px system-ui}
+.armyPick small{display:block;margin-top:8px;text-transform:none;font:14px system-ui;letter-spacing:0}
+#pickArmy .armyPick:hover{background:#2c4049}
+#swapPlay,#boardSwap{background:#ffcd73;color:#141a1c}
+#swapNote{display:block;margin:14px 0;color:#bad5dd}
+#boardSwap{margin-left:10px}
+</style>
+<dialog id="pickArmy" aria-labelledby="pickTitle">
+<small>Online battle · Invite a friend</small>
+<h2 id="pickTitle">Choose your army</h2>
+<p>Your friend gets the other army. Azure Watch takes the first turn.</p>
+<button class="armyPick" style="color:#68ddff" onclick="pickArmy.close();online.openRoom(null,0,0)">Azure Watch<small>Armored infantry, gun crews and tanks</small></button>
+<button class="armyPick" style="color:#ff8363" onclick="pickArmy.close();online.openRoom(null,0,1)">Ember Brood<small>Swarm fighters, winged hunters and siege beasts</small></button>
+<button onclick="pickArmy.close()">Back</button>
+</dialog>
 <dialog id=setup>
 <header><div><small>Ash District &nbsp; / &nbsp; 140 points per army</small><h2 id="buildTitle">Army builder</h2></div>
-<button type="button" class="audioButton" onclick="sound.open()">♪ Audio</button> <button id="inviteFriend" onclick="online.openRoom()">Invite friend ↗</button><select id=match aria-label="Choose player mode" onchange="chooseArmy(+this.value===2?editing:+this.value)">
+<button type="button" class="audioButton" onclick="sound.open()">♪ Audio</button> <button id="inviteFriend" onclick="pickArmy.showModal()">Invite friend ↗</button><select id=match aria-label="Choose player mode" onchange="chooseArmy(+this.value===2?editing:+this.value)">
 <option value=0>Play Azure Watch vs AI</option><option value=1>Play Ember Brood vs AI</option><option value=2>Local two player</option></select></header>
 
 <style>
@@ -49,7 +65,7 @@ canvas{position:absolute;width:100%;height:100%;touch-action:none;border-radius:
 <div id="inviteTools">
 <input id="inviteURL" aria-label="Friend invitation link" readonly onclick="this.select()">
 <button id="copyInvite" onclick="online.copy()">Copy link</button>
-<button id="altRelay" hidden onclick="location.hash='alternate';location.reload()">Try alternate relay</button>
+<button id="altRelay" hidden onclick="online.alternate()">Try alternate relay</button>
 </div></div>
 <div class=builder><div><nav><button id=f0 onclick="chooseArmy(0)">Azure Watch</button><button id=f1 onclick="chooseArmy(1)">Ember Brood</button><button id=balanced onclick="preset(1)">Balanced</button><button id=clearArmy onclick="preset(0)">Clear</button></nav>
 <progress max=140 id=meter></progress>
@@ -78,8 +94,8 @@ canvas{position:absolute;width:100%;height:100%;touch-action:none;border-radius:
 <footer><button onclick="sound.play('fire',{n:'Ranger'})">Test effects</button><button onclick="audioPanel.close()">Done</button></footer>
 </dialog>
 <script src="audio.js"></script>
-<dialog id=rules><h2>Relay Wars</h2><p>Select Invite friend in the builder, copy the link and send it to one friend. The host leads Azure Watch. The guest leads Ember Brood. Each player clicks Ready. Keep both tabs open. Matches are temporary. Only share the link with your opponent. Online play uses an encrypted connection via a public message relay.</p><p>Eliminate the enemy or hold relays A, B and C. Each occupied relay earns 1 point after both armies act. Highest score after eight rounds wins. Equal scores draw. First turn alternates each round.</p><p>Both sides may field up to 16 units within 140 points. Crews and vehicles occupy one space each. Tanks, the Goremaw and the Spore Queen cannot claim terrain cover. Mortars and spore launchers ignore ruins when shooting. Each model gets 2 actions per turn. Select a friendly base, then click a highlighted tile to move or a red-ringed enemy to attack. You may attack twice. Brace spends all remaining actions for protection until your next turn.</p><p>Movement and range count orthogonal steps. Standing ruins block shots and movement. Craters, rubble and sandbags provide cover. Look for pale corner marks or hover over terrain. Units block movement only. Watch the dice in the green tray. Mint dice count as hits. Each attack die deals 1 damage on 4+. Cover and brace each raise the required roll by 1 against ranged shots. Adjacent attacks ignore both.</p><p>Gold dots show actions. Bars show health. Use Build armies to switch sides or play locally.</p><button onclick="rules.close()">Return</button></dialog>
-<dialog id=result><h2 id=outcome></h2><p id=summary></p><button onclick="result.close();online.active?online.leave():prepare()">New battle</button><button onclick="result.close()">View board</button></dialog>
+<dialog id=rules><h2>Relay Wars</h2><p>Select Invite friend, choose your army and send the link to one friend. Your friend gets the opposite army. Azure Watch moves first. After the battle, both players can select Rematch to switch sides and customize their new armies in the same room. Each player clicks Ready. Keep both tabs open. Matches are temporary. Only share the link with your opponent. Online play uses an encrypted connection via a public message relay.</p><p>Eliminate the enemy or hold relays A, B and C. Each occupied relay earns 1 point after both armies act. Highest score after eight rounds wins. Equal scores draw. First turn alternates each round.</p><p>Both sides may field up to 16 units within 140 points. Crews and vehicles occupy one space each. Tanks, the Goremaw and the Spore Queen cannot claim terrain cover. Mortars and spore launchers ignore ruins when shooting. Each model gets 2 actions per turn. Select a friendly base, then click a highlighted tile to move or a red-ringed enemy to attack. You may attack twice. Brace spends all remaining actions for protection until your next turn.</p><p>Movement and range count orthogonal steps. Standing ruins block shots and movement. Craters, rubble and sandbags provide cover. Look for pale corner marks or hover over terrain. Units block movement only. Watch the dice in the green tray. Mint dice count as hits. Each attack die deals 1 damage on 4+. Cover and brace each raise the required roll by 1 against ranged shots. Adjacent attacks ignore both.</p><p>Gold dots show actions. Bars show health. Use Build armies to switch sides or play locally.</p><button onclick="rules.close()">Return</button></dialog>
+<dialog id=result><h2 id=outcome></h2><p id=summary></p><div id="swapPanel" hidden><span id="swapNote"></span><button id="swapPlay" onclick="online.rematch()">Rematch · Switch sides</button></div><button id="nextBattle" onclick="result.close();online.active?online.leave():prepare()">New battle</button><button onclick="result.close()">View board</button></dialog>
 <script>
 /*
  * Copyright (c) 2015 cannon.js Authors
@@ -217,7 +233,7 @@ begin()}
 
 
 function begin(){if(started&&feed.length>1)sound.play('turn');for(let u of team(side)){u.a=2;u.g=false}sel=team(side)[0];draw();if(mode!==3&&!human())timer=setTimeout(bot,600)}
-function finish(w,why){over=true;sound.play('finish');if(setup.open)return;draw();outcome.textContent=w<0?'Draw':sides[w]+' wins';summary.textContent=why+' • '+points.join(' – ');result.showModal()}
+function finish(w,why){over=true;sound.play('finish');if(setup.open)return;draw();outcome.textContent=w<0?'Draw':sides[w]+' wins';summary.textContent=why+' • '+points.join(' – ');online.status();result.showModal()}
 function pass(){if(over||busy||!started)return
 if(side===round%2){for(let i of relays)if(at(i))points[at(i).s]++
 feed.unshift('Round '+round+' scored • '+points.join(' – '))
@@ -863,9 +879,8 @@ impact=null;fx.visible=false;victim.rotation.z=0;return values}
 
 </script>
 <script src="mqtt.min.js"></script>
-<script src="online.js"></script>
+<script src="online.js?v=2"></script>
 <script>
 mode=0;units=[];over=true;prepare();online.init()
 new ResizeObserver(paint).observe(board)
 </script>
-

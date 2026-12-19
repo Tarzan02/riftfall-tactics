@@ -2,6 +2,9 @@
 // The fragment key stays in the browsers. The relay sees a random topic and ciphertext.
 const online = (() => {
   let seat = -1, client, topic, key, self, peer, connected=false, lastSeen=0
+  // seat identifies the connection (host or guest), independently of army ownership.
+  let hostArmy=0, battle=1, voted=false, friendVoted=false
+  const army=()=>seat===0?hostArmy:1-hostArmy
   let ready=false, otherReady=false, live=false, pending=false, rev=0, lastRequest=0
   let outgoing=Promise.resolve(), incoming=Promise.resolve(), timerId, lastNotice='', startedAt
   const byId=id=>document.getElementById(id)
@@ -9,11 +12,11 @@ const online = (() => {
   const decodeHex=str=>new Uint8Array(str.match(/../g).map(x=>parseInt(x,16)))
   const encoder=new TextEncoder(),decoder=new TextDecoder()
   const here=()=>connected && !!peer && Date.now()-lastSeen<18000
-  const canPlay=()=>live&&here()&&!pending&&seat===side
+  const canPlay=()=>live&&here()&&!pending&&army()===side
   const cleanRoster=(s,r)=>Array.isArray(r)&&r.length===lists[s].length&&r.every((n,j)=>Number.isInteger(n)&&n>=0&&n<=lists[s][j][6])&&sum(r)>0&&sum(r)<=16&&spent(s,r)<=140
   function send(data){
     if(!connected)return
-    const plain=encoder.encode(JSON.stringify({...data,from:self,to:peer,seat}))
+    const plain=encoder.encode(JSON.stringify({...data,from:self,to:peer,seat,battle,hostArmy}))
     outgoing=outgoing.then(async()=>{
       const iv=crypto.getRandomValues(new Uint8Array(12))
       const encrypted=await crypto.subtle.encrypt({name:'AES-GCM',iv},key,plain)
@@ -26,14 +29,24 @@ const online = (() => {
     if(seat<0)return
     byId('buildButton').textContent='Leave room';const paired=here()
     const state=!connected?'Connecting to relay…':paired?'Friend connected':peer?'Connection lost · waiting to reconnect…':seat?'Waiting for host…':'Waiting for your friend…'
-    const label=sides[seat]+' · '+state
+    const label='Battle '+battle+' · You lead '+sides[army()]+' · '+state
     byId('roomStatus').textContent=label
     byId('netStatus').textContent=label
     byId('netHelp').textContent=lastNotice||(!paired&&Date.now()-startedAt>18000?
       (seat?'Keep this tab open. Check that the host still has this room open.':'Keep this tab open. If your friend cannot connect, try the alternate relay.') :
       (live?'Keep this tab open until the battle ends.':paired?(otherReady?'Your friend is ready.':'Choose your army, then click Ready.') :
-      seat?'Your army is Ember Brood. Keep the invitation private.':'Copy this link and send it to one friend. Keep this tab open.'))
+      seat?'You lead '+sides[army()]+'. Keep the invitation private.':'Copy this link and send it to one friend. Keep this tab open.'))
     byId('altRelay').hidden=!!seat||!!peer||Date.now()-startedAt<18000
+    const finished=live&&over
+    byId('swapPanel').hidden=byId('boardSwap').hidden=!finished
+    byId('nextBattle').textContent='Leave room'
+    if(finished){
+      byId('swapPlay').disabled=!paired
+      byId('swapPlay').textContent=voted?'Cancel request':friendVoted?'Accept rematch · Switch sides':'Rematch · Switch sides'
+      byId('boardSwap').textContent=friendVoted?'Rematch requested':'Rematch'
+      byId('swapNote').textContent=!paired?state:voted?'Waiting for your friend to accept…':
+        (friendVoted?'Your friend wants a rematch. ':'')+'You’ll lead '+sides[1-army()]+' next. Both players can edit their armies before deploying.'
+    }
     if(live){
       if(!busy&&!over){
         end.disabled=!canPlay()
@@ -43,14 +56,14 @@ const online = (() => {
     }
     byId('copyInvite').disabled=!connected
     launch.textContent=ready?'Ready ✓ · Undo':'Ready →'
-    launch.disabled=!ready&&(!paired||!sum(draft[seat]))
+    launch.disabled=!ready&&(!paired||!sum(draft[army()]))
     rows.inert=ready
     byId('balanced').disabled=byId('clearArmy').disabled=ready
-    byId('budgets').textContent=sum(draft[seat])+' / 16 units · '+(140-spent(seat,draft[seat]))+' points left'
+    byId('budgets').textContent=sum(draft[army()])+' / 16 units · '+(140-spent(army(),draft[army()]))+' points left'
   }
   function pulse(){
     if(!connected)return
-    send({type:'pulse',ready,roster:ready?draft[seat]:null,live,rev})
+    send({type:'pulse',ready,roster:ready&&!live?draft[army()]:null,live,rev,voted})
   }
   function tick(){
     const wasWaiting=pending
@@ -58,8 +71,32 @@ const online = (() => {
     status();pulse()
     if(live&&!busy&&!over&&(!here()||wasWaiting!==pending))draw()
   }
+  function rematch(){
+    if(!live||!over||!here())return
+    voted=!voted
+    status();pulse();checkVotes()
+  }
+  function checkVotes(){
+    if(seat===0&&live&&over&&voted&&friendVoted&&here()){
+      nextLobby(battle+1,1-hostArmy)
+      pulse()
+    }
+  }
+  function nextLobby(number,owner){
+    battle=number;hostArmy=owner
+    live=ready=otherReady=pending=voted=friendVoted=false
+    rev=0;over=true
+    draft=chosen.map(row=>row.slice())
+    result.close()
+    byId('netBar').hidden=true
+    byId('buildTitle').textContent='Rematch · Battle '+battle
+    byId('inviteTools').hidden=true
+    if(!setup.open)setup.showModal()
+    chooseArmy(army())
+    status()
+  }
   function toggle(){
-    if(live||(!ready&&!here())||!cleanRoster(seat,draft[seat]))return
+    if(live||(!ready&&!here())||!cleanRoster(army(),draft[army()]))return
     sound.start()
     ready=!ready
     status();pulse();tryStart()
@@ -166,25 +203,42 @@ const online = (() => {
     if(!m||m.seat!==1-seat||typeof m.from!=='string'||(m.to&&m.to!==self))return
     if(peer&&peer!==m.from)return
     if(!peer&&m.type!=='pulse'&&m.type!=='state')return
+    if(!Number.isSafeInteger(m.battle)||m.battle<1||![0,1].includes(m.hostArmy))return
+    if(m.battle!==battle){
+      // Host is authoritative. Periodic pulses recover a lost rematch or a refreshed guest.
+      if(seat===1&&m.battle>battle&&(m.type==='pulse'||m.type==='state')){
+        nextLobby(m.battle,m.hostArmy)
+      }else{
+        if(!seat&&m.battle<battle)pulse()
+        return
+      }
+    }
+    if(m.hostArmy!==hostArmy)return
     const wasHere=here(),first=!peer
     peer=m.from;lastSeen=Date.now()
     if(first||!wasHere){lastNotice='';status();pulse();if(live&&!busy)draw()}
     if(m.type==='pulse'){
+      if(live&&over){
+        friendVoted=m.voted===true&&m.live===true
+        status()
+        checkVotes()
+        if(m.battle!==battle)return
+      }
       if(!live){
-        otherReady=!!m.ready&&cleanRoster(1-seat,m.roster)
-        if(otherReady)draft[1-seat]=m.roster
+        otherReady=!!m.ready&&cleanRoster(1-army(),m.roster)
+        if(otherReady)draft[1-army()]=m.roster
         status();tryStart()
       }
       if(!seat&&live&&(!m.live||m.rev!==rev))snapshot()
       if(seat&&m.live&&(!live||m.rev>rev))send({type:'sync'})
     }else if(!seat&&m.type==='sync')snapshot()
     else if(!seat&&m.type==='order'&&live){
-      if(m.rev===rev&&side===1&&!over&&!busy)await execute(m.i,m.k)
+      if(m.rev===rev&&side===1-hostArmy&&!over&&!busy)await execute(m.i,m.k)
       else snapshot()
     }else if(seat&&m.type==='state')await receiveState(m)
     else if(m.type==='leave'){lastSeen=0;lastNotice='Your friend left this room.';status();if(live&&!busy)draw()}
   }
-  async function openRoom(invite,relay=0){
+  async function openRoom(invite,relay=0,choice=0){
     if(seat>=0)return
     if(!globalThis.mqtt||!globalThis.crypto?.subtle){
       byId('netError').textContent='Online play needs a secure connection. Reload the public game and try again.'
@@ -192,22 +246,23 @@ const online = (() => {
     }
     seat=invite?1:0
     startedAt=Date.now()
-    const token=invite||relay+randomHex(16)+randomHex(32)
+    hostArmy=invite?Math.floor(Number(invite[0])/2):choice
+    const token=invite||String(relay+2*hostArmy)+randomHex(16)+randomHex(32)
     const code=token.slice(1,33)
-    topic='riftfall/v1/'+code
+    topic='riftfall/v2/'+code
     self=randomHex(16)
     if(seat)try{
       const id='riftfall.join.'+code
       self=sessionStorage.getItem(id)||self;sessionStorage.setItem(id,self)
     }catch{}
-    byId('inviteURL').value=location.href.split('#')[0]+'#join='+token
+    byId('inviteURL').value=location.origin+location.pathname+'?play=2#join='+token
     for(const el of [match,f0,f1,cancelArmy,byId('inviteFriend')])el.hidden=true
     byId('inviteTools').hidden=!!seat
     byId('netLobby').hidden=false
     byId('buildTitle').textContent=seat?'Join battle':'Invite a friend'
-    chooseArmy(seat);status()
+    chooseArmy(army());status()
     key=await crypto.subtle.importKey('raw',decodeHex(token.slice(33)),'AES-GCM',false,['encrypt','decrypt'])
-    client=mqtt.connect(['wss://broker.emqx.io:8084/mqtt','wss://broker.hivemq.com:8884/mqtt'][+token[0]],{
+    client=mqtt.connect(['wss://broker.emqx.io:8084/mqtt','wss://broker.hivemq.com:8884/mqtt'][+token[0]%2],{
       clientId:'rf'+randomHex(10),protocolVersion:4,reconnectPeriod:2500,connectTimeout:9000,
       clean:true,keepalive:25,resubscribe:false,queueQoSZero:false
     })
@@ -240,11 +295,11 @@ const online = (() => {
     outgoing.finally(()=>{client?.end(true);history.replaceState(null,'',location.pathname+location.search);location.reload()})
   }
   function init(){
-    const m=location.hash.match(/^#join=([01][a-f0-9]{96})$/)
+    const m=location.hash.match(/^#join=([0-3][a-f0-9]{96})$/)
     if(m)openRoom(m[1])
-    else if(location.hash==='#alternate'){history.replaceState(null,'',location.pathname+location.search);openRoom(null,1)}
+    else if(/^#alternate[01]$/.test(location.hash)){const choice=Number(location.hash.slice(-1));history.replaceState(null,'',location.pathname+location.search);openRoom(null,1,choice)}
   }
-  return {init,openRoom,copy,leave,status,toggle,command,canPlay,
-    get active(){return seat>=0},get me(){return seat},get waiting(){return pending||!here()}}
+  return {init,openRoom,copy,leave,status,toggle,command,canPlay,rematch,alternate(){location.hash='alternate'+hostArmy;location.reload()},
+    get active(){return seat>=0},get me(){return army()},get waiting(){return pending||!here()}}
 })()
 
