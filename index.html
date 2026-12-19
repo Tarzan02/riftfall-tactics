@@ -2,7 +2,7 @@
 <style>
 *{box-sizing:border-box}body{margin:auto;max-width:1500px;padding:2vw;background:radial-gradient(ellipse at top,#213135,#0b1014 75%);color:#edf2ee;font:15px system-ui;min-height:100vh}header,section,footer{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}h1,h2{margin:0;font:900 32px Arial;letter-spacing:2px}h2{font-size:23px}small,b,button,select{font:bold 12px monospace;letter-spacing:1px;text-transform:uppercase}small{color:#abbaba}button,select{padding:12px;background:#202c32;color:white;border:1px solid #48565b;cursor:pointer;border-radius:4px}button:hover{border-color:#ffcf78}button:disabled{opacity:.45;cursor:default}main{display:grid;grid-template-columns:1fr 286px;gap:18px}section,aside,dialog{background:#111a20;border:1px solid #354248;border-radius:7px;padding:17px;color:inherit}section{margin:18px 0;font-weight:800}strong{font:900 25px monospace;margin:0 10px}em{color:#ffd47b;font-style:normal}svg{width:100%;display:block;border:1px solid #536268;border-radius:7px}g.tile{cursor:pointer}g.tile:hover .floor{stroke:white;stroke-width:2}aside{display:flex;flex-direction:column;gap:13px}article{background:#1c282e;padding:14px;line-height:1.7;border-radius:4px}#end{background:#ffcd73;color:#141a1c;padding:16px}#log{font:13px/1.55 monospace;color:#afc2c5;height:144px;overflow:auto}#log div{border-bottom:1px solid #313d41;padding:5px 0}footer{margin:14px 0}dialog{max-width:min(470px,94vw);line-height:1.6;padding:25px}dialog::backdrop{background:#03070bd9}dialog button{margin:6px} @media(max-width:830px){main{grid-template-columns:1fr}section{font-size:12px;padding:8px}strong{font-size:17px;margin:2px}small{font-size:10px}}
 canvas{position:absolute;width:100%;height:100%;touch-action:none;border-radius:8px}#board{cursor:grab}#board:active{cursor:grabbing}main>*{min-width:0}</style>
-<header><h1><em>◩</em> RIFTFALL</h1><div><button onclick="rules.showModal()">Field manual</button> <button onclick="prepare()">Build armies</button></div></header>
+<header><h1><em>◩</em> RIFTFALL</h1><div><button type="button" class="audioButton" onclick="sound.open()">♪ Audio</button> <button onclick="rules.showModal()">Field manual</button> <button onclick="prepare()">Build armies</button></div></header>
 <section id=score></section>
 <main><div><div style="position:relative;aspect-ratio:1.38"><canvas id=board></canvas><canvas id=hud style="pointer-events:none"></canvas></div><footer><small>Drag to orbit · Scroll to zoom · Shift-drag to pan</small><div><button onclick="magnify(.8)">−</button> <button onclick="magnify(1.25)">+</button> <button onclick="view(2)">Inspect</button> <button onclick="view(1)">Top</button> <button onclick="view(0)">Reset</button></div></footer><footer><small>◆ Ash District &nbsp; / &nbsp; Sector 07</small><small><em>◎ Relay</em> &nbsp; ⌜ Cover &nbsp; ▰ Ruin</small></footer></div>
 <aside><small id=turn></small><h2 id=nameplate></h2><article id=stats></article><div id=hint style="min-height:46px"></div><button id=brace onclick="guard()">Brace</button><button id=end onclick="pass()">End turn →</button><small>Combat feed</small><div id=log></div></aside></main>
@@ -28,7 +28,7 @@ canvas{position:absolute;width:100%;height:100%;touch-action:none;border-radius:
 </style>
 <dialog id=setup>
 <header><div><small>Ash District &nbsp; / &nbsp; 140 points per army</small><h2>Army builder</h2></div>
-<select id=match aria-label="Choose player mode" onchange="chooseArmy(+this.value===2?editing:+this.value)">
+<button type="button" class="audioButton" onclick="sound.open()">♪ Audio</button> <select id=match aria-label="Choose player mode" onchange="chooseArmy(+this.value===2?editing:+this.value)">
 <option value=0>Play Azure Watch vs AI</option><option value=1>Play Ember Brood vs AI</option><option value=2>Local two player</option></select></header>
 <div class=builder><div><nav><button id=f0 onclick="chooseArmy(0)">Azure Watch</button><button id=f1 onclick="chooseArmy(1)">Ember Brood</button><button onclick="preset(1)">Balanced</button><button onclick="preset(0)">Clear</button></nav>
 <progress max=140 id=meter></progress>
@@ -38,6 +38,25 @@ canvas{position:absolute;width:100%;height:100%;touch-action:none;border-radius:
 </dialog>
 
 
+<style>
+#audioPanel{width:388px;max-width:94vw}
+#audioPanel label{display:flex;justify-content:space-between;align-items:center;margin-top:16px}
+#audioPanel input{accent-color:#ffcd73;cursor:pointer}
+#audioPanel input[type=range]{width:100%;margin:10px 0}
+#audioPanel output,.audioButton{color:#ffcf78}
+#audioPanel button{margin:16px 0 0}
+</style>
+<dialog id=audioPanel aria-labelledby=audioTitle>
+<small>Riftfall / Ash District</small><h2 id=audioTitle>Audio</h2>
+<label for=musicLevel>Music <output id=musicValue></output></label>
+<input id=musicLevel type=range min=0 max=100 oninput="sound.set('music',+this.value)">
+<label for=effectsLevel>Sound effects <output id=effectsValue></output></label>
+<input id=effectsLevel type=range min=0 max=100 oninput="sound.set('effects',+this.value)" onchange="sound.play('dice')">
+<label for=muteAll>Mute all audio <input id=muteAll type=checkbox onchange="sound.set('mute',this.checked)"></label>
+<div id=audioHelp></div>
+<footer><button onclick="sound.play('fire',{n:'Ranger'})">Test effects</button><button onclick="audioPanel.close()">Done</button></footer>
+</dialog>
+<script src="audio.js"></script>
 <dialog id=rules><h2>Relay Wars</h2><p>Eliminate the enemy or hold relays A, B and C. Each occupied relay earns 1 point after both armies act. Highest score after eight rounds wins. Equal scores draw. First turn alternates each round.</p><p>Both sides may field up to 16 units within 140 points. Crews and vehicles occupy one space each. Tanks, the Goremaw and the Spore Queen cannot claim terrain cover. Mortars and spore launchers ignore ruins when shooting. Each model gets 2 actions per turn. Select a friendly base, then click a highlighted tile to move or a red-ringed enemy to attack. You may attack twice. Brace spends all remaining actions for protection until your next turn.</p><p>Movement and range count orthogonal steps. Standing ruins block shots and movement. Craters, rubble and sandbags provide cover. Look for pale corner marks or hover over terrain. Units block movement only. Watch the dice in the green tray. Mint dice count as hits. Each attack die deals 1 damage on 4+. Cover and brace each raise the required roll by 1 against ranged shots. Adjacent attacks ignore both.</p><p>Gold dots show actions. Bars show health. Use Build armies to switch sides or play locally.</p><button onclick="rules.close()">Return</button></dialog>
 <dialog id=result><h2 id=outcome></h2><p id=summary></p><button onclick="result.close();prepare()">New battle</button><button onclick="result.close()">View board</button></dialog>
 <script>
@@ -163,7 +182,7 @@ budgets.innerHTML=draft.map((a,i)=>'<div style="color:'+colors[i]+'">'+sides[i]+
 launch.disabled=draft.some(a=>!sum(a))
 let [n,c,h,v,rng,d,cap,role,desc]=lists[s][focusUnit]
 brief.innerHTML='<small style="color:'+colors[s]+'">'+role+'</small><h2>'+n+'</h2><b>'+h+' HP · Move '+v+' · Range '+rng+' · '+d+'d6</b><p>'+desc+'</p><small>'+c+' points each · Limit '+cap+'</small>'}
-function deploy(){if(launch.disabled)return;chosen=draft.map(r=>r.slice());start(+match.value)}
+function deploy(){if(launch.disabled)return;sound.start();sound.play('deploy');chosen=draft.map(r=>r.slice());start(+match.value)}
 function start(m){
 resetFX();clearTimeout(timer);setup.close();mode=m;over=false;started=true;round=1;side=0;points=[0,0];units=[];feed=['Armies deployed. Secure the relays.']
 inspecting=false;angle=-.11;elev=.84;zoom=1;center.set(0,.27,.91)
@@ -176,8 +195,8 @@ begin()}
 
 
 
-function begin(){for(let u of team(side)){u.a=2;u.g=false}sel=team(side)[0];draw();if(!human())timer=setTimeout(bot,600)}
-function finish(w,why){over=true;if(setup.open)return;draw();outcome.textContent=w<0?'Draw':sides[w]+' wins';summary.textContent=why+' • '+points.join(' – ');result.showModal()}
+function begin(){if(started&&feed.length>1)sound.play('turn');for(let u of team(side)){u.a=2;u.g=false}sel=team(side)[0];draw();if(!human())timer=setTimeout(bot,600)}
+function finish(w,why){over=true;sound.play('finish');if(setup.open)return;draw();outcome.textContent=w<0?'Draw':sides[w]+' wins';summary.textContent=why+' • '+points.join(' – ');result.showModal()}
 function pass(){if(over||busy||!started)return
 if(side===round%2){for(let i of relays)if(at(i))points[at(i).s]++
 feed.unshift('Round '+round+' scored • '+points.join(' – '))
@@ -193,7 +212,7 @@ resetFX();busy=true;brace.disabled=end.disabled=true
 if(t&&u!==t){dice=await fight(u,t,4+(dist(k,u.i)>1?defense(t,k):0));if(!dice)return}
 if(!t&&!await march(u,k))return
 busy=false;u.a--
-if(k===u.i){u.g=true;u.a=0;feed.unshift(u.n+' braced.')}
+if(k===u.i){sound.play('brace');u.g=true;u.a=0;feed.unshift(u.n+' braced.')}
 else if(t){let need=4+(dist(k,u.i)>1?defense(t,k):0),hits=damage(u,dice,need);t.h-=hits
 feed.unshift(u.n+' → '+t.n+' ['+dice.join(' ')+'] '+need+'+ • '+hits+' hit'+(hits===1?'':'s')+(t.h<=0?' • eliminated':''))
 if(t.h<=0)units.splice(units.indexOf(t),1)
@@ -201,7 +220,7 @@ if(!team(t.s).length)return finish(side,'Enemy eliminated')}
 else u.i=k
 if(!u.a)sel=team(side).find(v=>v.a)||u
 draw()}
-function pick(k){if(busy||!human())return;let t=at(k);if(t?.s===side){sel=t;draw()}else if(sel.a&&(moves(sel).includes(k)||shot(sel,t)))act(k)}
+function pick(k){if(busy||!human())return;let t=at(k);if(t?.s===side){sound.play('select');sel=t;draw()}else if(sel.a&&(moves(sel).includes(k)||shot(sel,t)))act(k)}
 function guard(){if(!busy&&human()&&sel.a)act(sel.i)}
 async function bot(){if(setup.open){timer=setTimeout(bot,300);return}let id=epoch+1;if(over||human())return
 let u=team(side).find(v=>v.a);if(!u)return pass()
@@ -766,8 +785,9 @@ if(u.n==='Razorwing')prev[k]=u.i;else for(let i of q){if(i===k)break
 for(let j of [i+1,i-1,i-17,i+17])if(j>=0&&j<187&&dist(i,j)===1&&!walls.includes(j)&&!at(j)&&!q.includes(j)){prev[j]=i;q.push(j)}}
 let path=[k];while(path[0]!==u.i)path.unshift(prev[path[0]])
 let g=figure(u),N=path.length-1,yaw=g.rotation.y
-return tween(240*N+130,f=>{
+let lastStep=-1;return tween(240*N+130,f=>{
 let t=f*N,j=Math.min(N-1,Math.floor(t)),a=positionOf(path[j]),b=positionOf(path[j+1])
+if(lastStep!==j){lastStep=j;sound.play('step',u)}
 u.yaw=Math.atan2(a.z-b.z,b.x-a.x);let old=j?Math.atan2(y(path[j-1])-y(path[j]),x(path[j])-x(path[j-1])):yaw,delta=u.yaw-old;g.rotation.y=old+Math.atan2(Math.sin(delta),Math.cos(delta))*Math.min(1,(t-j)*2.6)
 g.position.lerpVectors(a,b,t-j);g.position.y+=u.n==='Razorwing'?2.5*Math.sin(Math.PI*f):tank(u.n)?.11*Math.sin(Math.PI*f):.37*Math.sin(Math.PI*f)**.47+.048*Math.sin(t*Math.PI)**2
 })}
@@ -785,12 +805,26 @@ hint.textContent=u.n+' rolls '+u.d+' dice • '+need+'+ to hit'
 let g=figure(u),victim=figure(t),A=g.position.clone(),B=victim.position.clone(),D=B.clone().sub(A).normalize(),near=dist(u.i,t.i)===1&&!tank(u.n)
 u.yaw=Math.atan2(-D.z,D.x);g.rotation.y=u.yaw
 diceMeshes.forEach((m,i)=>{m.visible=i<values.length;m.material.color.setHex(ivory)})
+// Find contact frames before playback so low frame rates cannot skip a bounce.
+const clacks=[]
+for(let i=1;i<frames.length-1;i++){
+if(frames[i].some(([p],j)=>p.y<.54&&frames[i-1][j][0].y-p.y>.004&&frames[i+1][j][0].y>=p.y)
+   && (!clacks.length||i-clacks.at(-1)>3))clacks.push(i)
+}
+let contact=0
 if(!await tween(Math.max(940,frames.length*7),f=>{
+if(contact<clacks.length&&f*(frames.length-1)>=clacks[contact]){
+sound.play('dice')
+while(contact<clacks.length&&f*(frames.length-1)>=clacks[contact])contact++
+}
 frames[Math.floor(f*(frames.length-1))].forEach(([p,q],j)=>{diceMeshes[j].position.copy(p);diceMeshes[j].quaternion.copy(q)})}))return
 values.forEach((v,j)=>diceMeshes[j].material.color.set(v>=need?0x91ffd1:ivory))
 hint.textContent=values.join('  ·  ')+'    /    '+hits+' hits'
 fx.visible=true;bolt.material.color.set(u.s?0xcaff45:0xffdc71)
+let fired=false,struck=false
 if(!await tween(880,f=>{
+if(!fired&&f>=.18){fired=true;sound.play(near?'melee':'fire',u)}
+if(!struck&&f>=.48){struck=true;sound.play(!hits?'miss':hits>=t.h?'kill':'hit')}
 let h=Math.max(0,(f-.48)/.52),arc=Math.sin(h*Math.PI),l=Math.min(1,Math.max(0,(f-.18)/.3))
 g.position.copy(A).addScaledVector(D,near?.34*Math.sin(Math.PI*f):-.14*Math.sin(Math.PI*l))
 g.rotation.y=u.yaw+(near?.58*Math.sin(2*Math.PI*f):0)
